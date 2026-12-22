@@ -28,6 +28,8 @@ The current environment includes an on-premises SQL Server data warehouse, Merat
 
 3. **Separate responsibilities.** Keep ingestion, validation, persistence, business calculations, authorization, audit logging, and UI presentation logically separate.
 
+**Schema-aware capability policy:** Optional enrichment fields must not gate unrelated analytics or terminate an otherwise valid import. Detect the known schema once, project only permitted fields, and distinguish absent, null, malformed, conflicting and withheld evidence. Execute a query only when its prerequisites are met; expose unavailable/partial coverage and denominators. Never impute missing values as zero, manufacture precise timestamps from dates, or guess the source business meaning. Structural identity and release-policy ambiguity remains fail closed. Historical completed exam productivity uses original verified/confirmed report date and one exam per accession; latest Royal status and observed addendum multiplicity are independent lifecycle evidence. Acquisition and checkout are not PACS availability or reading duration.
+
 4. **Preserve existing modules.** Review `localdb.py` and `examcalc.py` before replacing or duplicating their functionality. Maintain compatibility unless a migration is approved.
 
 5. **Keep environments configurable.** Support local development and testing separately from self-hosted/production deployment. Do not hardcode paths, hosts, credentials, or environment-specific assumptions.

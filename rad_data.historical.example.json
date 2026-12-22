@@ -1,0 +1,18 @@
+{
+  "_note": "Local synthetic testing only. Copy to a private config and confirm provenance and scope before use. No production ingestion.",
+  "environment": "demo",
+  "demo": false,
+  "auth_mode": "dev",
+  "database": "demo/generated/shipmg_historical_synthetic.db",
+  "audit_log": "demo/generated/historical_audit.csv",
+  "users": {},
+  "pilot_export": {
+    "reporting_basis": "historical_completed",
+    "confirmed_single_issuer_historical_completed": false,
+    "confirmed_shipmg_scope": false,
+    "confirmed_radiologist_is_signer": false,
+    "confirmed_report_date_is_original": false,
+    "confirmed_precomputed_turnaround": false,
+    "comparable_assignment_statuses": []
+  }
+}

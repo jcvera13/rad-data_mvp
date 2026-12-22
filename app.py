@@ -222,8 +222,12 @@ def _close_tile():
 
 
 def pilot_summary(d, *, group=False):
-    st.caption("Latest-final-status pilot; original final version and source-window completeness are not established. "
-               "No PACS arrival or active read duration is supplied.")
+    basis = d.attrs.get("reporting_basis", "latest_final_status")
+    if basis == "latest_final_status":
+        st.caption("Latest-final-status pilot; original final version and source-window completeness are not established.")
+    else:
+        st.caption("Completed-exam reporting by original report date; acquisition and checkout are not PACS availability. "
+                   "Source-window completeness is not established.")
     if group:
         if d["Radiologist"].nunique() < cfg["min_readers"]:
             st.info("Not enough readers for group reporting.")
@@ -243,6 +247,8 @@ def pilot_summary(d, *, group=False):
         slot.caption(f"{d[field].notna().sum():,} of {len(d):,} rows valued")
     cols[3].metric("Days with finalized exams", d["Day"].nunique())
     st.dataframe(pilot_export.monthly(d).round(2), hide_index=True)
+    st.caption("Daily completed-exam productivity (selected reporting basis)")
+    st.dataframe(pilot_export.monthly(d, ("Day",)).round(2), hide_index=True)
 
 
 def home():
@@ -346,8 +352,11 @@ def my_data():
         st.stop()
     if PILOT:
         pilot_summary(d)
-        st.subheader("Finalization by weekday and hour (Pacific)")
-        st.dataframe(pilot_export.signing_hours(d).round(2), hide_index=True)
+        st.subheader("Signing by weekday and hour (Pacific)")
+        pilot_signing(d)
+        if d["JobMins"].notna().any():
+            st.caption(f"Recorded reading duration available for {d['JobMins'].notna().sum():,} of {len(d):,} exams.")
+            st.dataframe(pilot_export.intervals(d, ("Modality",)).round(2), hide_index=True)
         return
     st.caption(f"Only your own exams ({user.reader}), {start:%Y-%m-%d} to {end:%Y-%m-%d}. Patient identifiers are never shown.")
     m = st.columns(5)
@@ -390,12 +399,29 @@ def my_data():
 
 
 # ---------------------------------------------------------------- page: admin
-def pilot_admin(d):
+def pilot_signing(d):
+    basis = d.attrs.get("reporting_basis", "latest_final_status")
+    label = "Latest Royal finalization" if basis == "latest_final_status" else "Verified original signing"
+    n = int(d["SigningPacific"].notna().sum())
+    st.caption(f"{label} · {n:,} of {len(d):,} selected exams have exact signing-hour evidence. "
+               "Date-only records remain in daily productivity.")
+    if not n:
+        st.info("Signing-hour analytics unavailable: precise, compatible signing timestamps were not supplied.")
+        return
+    st.dataframe(pilot_export.signing_hours(d).round(2), hide_index=True)
+
+
+def pilot_admin(d, all_rows, start, end):
     st.subheader("SHIPMG reconciled export")
-    view = st.radio("View", ["Productivity", "Assignment vs read", "Signing hours", "Data readiness", "WU vs wRVU"],
+    info = all_rows.attrs.get("import_diagnostics", {})
+    if info.get("excluded_rows"):
+        st.warning(f"{info['excluded_rows']:,} of {info['input_rows']:,} input rows withheld from analytics "
+                   "because required completion evidence was contradictory or missing. See Data readiness.")
+    view = st.radio("View", ["Productivity", "Assignment vs read", "Signing hours", "Data readiness", "WU vs wRVU",
+                            "Acquisition vs reporting", "Turnaround", "Addendum audit"],
                     horizontal=True, key="pilot_admin_view")
     access.audit_once(cfg, user, "view", "admin:pilot:" + view)
-    if d.empty:
+    if d.empty and view not in ("Data readiness", "Acquisition vs reporting"):
         st.info("No exam rows in the selected date range.")
         return
     if view == "Productivity":
@@ -406,25 +432,73 @@ def pilot_admin(d):
         st.caption(f"{len(valid):,} of {len(d):,} exam rows have comparable assignment evidence. "
                    "Different signers do not establish formal reassignment.")
         if valid.empty:
-            st.info("No assignments meet the configured evidence rules.")
+            st.info("Assignment analytics unavailable: no assignments meet the configured evidence rules.")
             return
         st.metric("Different signing reader (%)", f"{100 * valid['AssignedTo'].ne(valid['Radiologist']).mean():.1f}%")
         st.dataframe(pilot_export.assignment_matrix(d).round(2), hide_index=True)
         st.caption("Reader flows from comparable evidence only; net WU is unavailable when a cross-covered row lacks WU.")
         st.dataframe(pilot_export.assignment_flow(d).round(2), hide_index=True)
     elif view == "Signing hours":
-        st.caption("Finalization activity in Pacific time; not active reading time.")
-        st.dataframe(pilot_export.signing_hours(d).round(2), hide_index=True)
+        pilot_signing(d)
     elif view == "Data readiness":
-        st.caption("Presence is not source completeness or proof of first-final status.")
+        st.caption("Selected-date capabilities. Presence is not independent proof of source completeness.")
+        st.dataframe(pilot_export.capabilities(d), hide_index=True)
         st.dataframe(pilot_export.readiness(d), hide_index=True)
-        st.dataframe(pilot_export.coverage(d), hide_index=True)
-        for field in ("assignment_match_status", "CPTStatus", "WorkRVUStatus", "WorkRVURelease", "ReportState"):
-            st.caption(field)
-            st.dataframe(d[field].value_counts(dropna=False).rename("Rows").reset_index(), hide_index=True)
-    else:
+        if d["SourceCoverage"].notna().any():
+            st.dataframe(pilot_export.coverage(d), hide_index=True)
+        else:
+            st.info("Source coverage unavailable: no source coverage evidence was supplied.")
+        st.subheader("Import-wide schema and evidence")
+        st.caption("Missing columns, blank values, invalid/conflicting evidence and excluded rows refer to the full import, not the selected date range.")
+        st.dataframe(pilot_export.field_diagnostics(all_rows), hide_index=True)
+        issues = pilot_export.import_issues(all_rows)
+        if not issues.empty:
+            st.dataframe(issues, hide_index=True)
+        for field in ("assignment_match_status", "CPTStatus", "WorkRVUStatus", "WorkRVURelease",
+                      "ReportState", "OriginalFinalVerified", "StudyDateMatchStatus", "StudyDateSource"):
+            if d[field].notna().any():
+                st.caption(field)
+                st.dataframe(d[field].value_counts(dropna=False).rename("Rows").reset_index(), hide_index=True)
+    elif view == "WU vs wRVU":
         st.caption("Paired recorded values only, separate by release. Mapping validity must be checked in source.")
+        n = int((d["WorkUnits"].notna() & d["WorkRVU"].gt(0)).sum())
+        st.caption(f"{n:,} of {len(d):,} exams have paired WU and positive wRVU.")
+        if not n:
+            st.info("WU/wRVU comparison unavailable: no paired recorded values.")
+            return
         st.dataframe(pilot_export.dictionary_comparison(d).round(3), hide_index=True)
+    elif view == "Acquisition vs reporting":
+        n = int(all_rows["StudyDay"].notna().sum())
+        st.caption(f"Acquisition date present on {n:,} of {len(all_rows):,} imported completed exams; "
+                   "both dates are filtered independently. This is not the full acquisition queue or unread backlog.")
+        if not n:
+            st.info("Acquisition comparison unavailable: no compatible imaging completion dates.")
+            return
+        st.line_chart(pilot_export.throughput(all_rows, start, end))
+    elif view == "Turnaround":
+        st.caption("Calendar days, checkout-to-original-signing proxy and recorded reading duration are distinct. "
+                   "No PACS-availability TAT or reading duration is inferred from checkout.")
+        for label, field in (("Calendar-day turnaround", "TurnaroundDays"),
+                             ("Checkout-to-signing proxy", "ReportTurnaroundMins"),
+                             ("Recorded reading duration", "JobMins")):
+            n = int(d[field].notna().sum())
+            st.caption(f"{label}: {n:,} of {len(d):,} eligible" if n else f"{label}: unavailable (no eligible evidence)")
+        result = pilot_export.intervals(d)
+        if result.empty:
+            st.info("Turnaround analytics unavailable: no compatible timing evidence.")
+            return
+        st.dataframe(result.round(2), hide_index=True)
+    else:
+        st.caption("One exam per row. Latest Royal state is not original signing; inferred counts are "
+                   "snapshot-local observations, not additional exam volume or measures of interpretive quality.")
+        for title, table in zip(("Latest report state", "Addendum evidence", "Inferred counts (known only)",
+                                 "Reconciliation status"), pilot_export.addendum_audit(d)):
+            st.subheader(title)
+            if table.empty:
+                st.info("Unavailable: no eligible evidence.")
+            else:
+                st.dataframe(table, hide_index=True)
+        st.caption(f"Inferred count known for {d['InferredAddendumCount'].notna().sum():,} of {len(d):,} exams. Unknown is not zero.")
 
 
 def admin():
@@ -442,7 +516,7 @@ def admin():
     start, end = pick_range(d["Day"], "admin")
     d = tiles.in_range(d, start, end)
     if PILOT:
-        pilot_admin(d)
+        pilot_admin(d, df, start, end)
         return
     views = ["Readers", "Assignment vs read", "Group trend", "Data coverage", "Data quality", "Export"]
     if PRODUCTION:

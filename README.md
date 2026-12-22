@@ -18,6 +18,10 @@ uv run streamlit run app.py
 Pick who you are in the sidebar ("Sign in as"): `demo_rad01` is a member, `demo_rad02` is an admin who is also a reader,
 `demo_admin` is an admin with no reader ID, `unmapped.person` gets no data. Shortcut for testing: `?as=demo_rad01%28member%29&tile=gaps&days=90`.
 
+## Local reconciled export analytics
+
+See [PILOT_MVP.md](PILOT_MVP.md) for the historical-completed and backward-compatible local pilot adapters, optional capability rules, and synthetic-only quick starts.
+
 ## Report-fed pilot
 
 The first production release consumes scheduled CSV snapshots from the existing warehouse. See the [pilot runbook](deploy/README.md) for the reporting database, CSV contract, OIDC setup, and release gates. The synthetic demo retains the original ten-tile workflow.

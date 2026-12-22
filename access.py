@@ -156,6 +156,9 @@ def _all_rows(path: str, fallback: bool, key: str, pilot=None) -> pd.DataFrame:
             st.stop()
         try:
             df = pilot_export.load(path, pilot)
+        except pilot_export.PilotValidationError as exc:
+            st.error(str(exc))  # Controlled messages never contain source data.
+            st.stop()
         except (ValueError, OSError, pd.errors.DatabaseError, sqlite3.Error):
             st.error("Pilot export failed schema or release validation. Contact the operator.")
             st.stop()
@@ -173,7 +176,9 @@ def alias_map(df: pd.DataFrame) -> dict:
 def _group_rows(path: str, fallback: bool, key: str, pilot=None) -> pd.DataFrame:
     df = _all_rows(path, fallback, key, pilot)
     m = alias_map(df)
-    return df.assign(Radiologist=df["Radiologist"].map(m), AssignedTo=df["AssignedTo"].map(m)).drop(columns=list(pilot_export.ADMIN_ONLY), errors="ignore")
+    result = df.assign(Radiologist=df["Radiologist"].map(m), AssignedTo=df["AssignedTo"].map(m)).drop(columns=list(pilot_export.ADMIN_ONLY), errors="ignore")
+    result.attrs.pop("import_diagnostics", None)
+    return result
 
 
 def _db(cfg: dict) -> tuple:
@@ -196,9 +201,13 @@ def own_rows(user: User, cfg: dict) -> pd.DataFrame:
             return report_store.exam_rows(db, reader=user.reader, release_id=cfg.get("release_id")).drop(columns="AssignedTo")
     df = _all_rows(*_db(cfg))
     if user.role not in ("member", "admin") or not user.reader:
-        return df.iloc[0:0].drop(columns=["AssignedTo", *pilot_export.ADMIN_ONLY], errors="ignore")
-    # AssignedTo would name other readers (who an exam was assigned to), so members never receive it
-    return df[df["Radiologist"].str.lower().eq(user.reader.lower()).fillna(False)].drop(columns=["AssignedTo", *pilot_export.ADMIN_ONLY], errors="ignore")
+        result = df.iloc[0:0]
+    else:
+        # AssignedTo would name other readers, so members never receive it.
+        result = df[df["Radiologist"].str.casefold().eq(user.reader.casefold()).fillna(False)]
+    result = result.drop(columns=["AssignedTo", *pilot_export.ADMIN_ONLY], errors="ignore")
+    result.attrs.pop("import_diagnostics", None)
+    return result
 
 
 def all_rows(user: User, cfg: dict) -> pd.DataFrame:

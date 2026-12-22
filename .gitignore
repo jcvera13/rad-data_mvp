@@ -20,6 +20,7 @@ snapshot-contract.local.json
 # Local pilot inputs and configurations; never commit clinical or roster data.
 /pilot-data/
 /rad_data.pilot.local.json
+/rad_data.historical.local.json
 *.sqlite
 *.sqlite3
 *.db
