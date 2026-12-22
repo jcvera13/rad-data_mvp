@@ -46,6 +46,10 @@ The app caches the last validated, pseudonymized source per browser session and 
 
 The generated synthetic configs enable an optional admin-only **Synthetic CSV import** sidebar: upload a fabricated UTF-8 CSV up to 25 MiB, validate it, review eligible/withheld counts and capability coverage, then explicitly activate it or restore the configured source. Rejected uploads do not change the active data. Activation is session-only, cleared on account/config change, and never changes the original file or other sessions. The private template disables uploads by default; development identity selection is not a production authorization boundary. Never upload actual data into the demo. The production snapshot importer and its stricter contract remain unchanged.
 
+## Persistent historical staging
+
+See [HISTORICAL_STAGING.md](HISTORICAL_STAGING.md) for the isolated versioned release workflow. The local CSV/SQLite session import described above remains available. Production remains separate.
+
 ## Adapter contract (pilot_export.py)
 
 The local capability-aware adapter reads UTF-8 CSV (with or without BOM) or an approved SQLite table in read-only mode. The default table is `shipmg_pilot_export(table)`; a single alternative table is recognized automatically, or `pilot_export.table` can identify a specific table. The import projects known fields only, recognizes the old snake-case and updated Extended assignment headers and the historical Legacy policy fields, and never retrieves referral identifiers, QGenda staff, raw assignment evidence or original signer names into analytics output. Raw accession is HMAC-pseudonymized by the access layer. Schema is inspected once per load; absent fields are filled with unknown values, not zeros.

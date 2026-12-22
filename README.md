@@ -22,6 +22,10 @@ Pick who you are in the sidebar ("Sign in as"): `demo_rad01` is a member, `demo_
 
 See [PILOT_MVP.md](PILOT_MVP.md) for the historical-completed and backward-compatible local pilot adapters (CSV or SQLite), optional capability rules, session-local validation and synthetic-only quick starts.
 
+## Persistent historical staging (feature branch)
+
+See [HISTORICAL_STAGING.md](HISTORICAL_STAGING.md) for the isolated synthetic persistent staging and rollback workflow. The production contract remains unchanged.
+
 ## Report-fed pilot
 
 The first production release consumes scheduled CSV snapshots from the existing warehouse. See the [pilot runbook](deploy/README.md) for the reporting database, CSV contract, OIDC setup, and release gates. The synthetic demo retains the original ten-tile workflow.

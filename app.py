@@ -23,6 +23,7 @@ import re
 import report_store
 import pilot_export
 import pilot_session
+import historical_stage
 import tiles
 
 st.set_page_config(page_title="rad-data", layout="wide")
@@ -51,7 +52,18 @@ if user.role == "none":
     st.stop()
 st.sidebar.caption(f"Signed in ({user.role})" if PRODUCTION else f"Signed in as **{user.login}** ({user.role})")
 access.audit_once(cfg, user, "sign-in")
-if PILOT:
+if PILOT and cfg.get("historical_staging"):
+    try:
+        with historical_stage.closing(historical_stage.connect_sqlite(cfg["database"], readonly=True)) as db:
+            cfg["_pilot_rows"] = historical_stage.active_rows(db)
+            if user.is_admin:
+                cfg["_stage_history"] = historical_stage.history(db)
+                cfg["_stage_preview"] = historical_stage.preview(db, cfg["_pilot_rows"].attrs["stage_release"])
+        st.sidebar.caption("Active source: promoted synthetic staging release.")
+    except (historical_stage.StageError, OSError, ValueError, historical_stage.sqlite3.Error):
+        st.error("No readable promoted historical staging release. Validate and promote using the staging CLI.")
+        st.stop()
+elif PILOT:
     state = st.session_state.setdefault("_pilot_state", {})
     if access.synthetic_upload_allowed(user, cfg):
         with st.sidebar.expander("Synthetic CSV import"):
@@ -470,10 +482,24 @@ def pilot_admin(d, all_rows, start, end):
     if info.get("excluded_rows"):
         st.warning(f"{info['excluded_rows']:,} of {info['input_rows']:,} input rows withheld from analytics "
                    "because required completion evidence was contradictory or missing. See Data readiness.")
-    view = st.radio("View", ["Productivity", "Assignment vs read", "Signing hours", "Data readiness", "WU vs wRVU",
-                            "Acquisition vs reporting", "Turnaround", "Addendum audit"],
+    views = ["Productivity", "Assignment vs read", "Signing hours", "Data readiness", "WU vs wRVU",
+             "Acquisition vs reporting", "Turnaround", "Addendum audit"]
+    if cfg.get("historical_staging"):
+        views.append("Release history")
+    view = st.radio("View", views,
                     horizontal=True, key="pilot_admin_view")
     access.audit_once(cfg, user, "view", "admin:pilot:" + view)
+    if view == "Release history":
+        st.caption("Read-only staging releases; promotion and rollback require explicit operator CLI actions.")
+        st.dataframe(pd.DataFrame(cfg["_stage_history"]), hide_index=True)
+        preview = cfg["_stage_preview"]
+        st.subheader("Active release — imported window reconciliation")
+        st.caption("Source rows and candidate rows use the same declared original report window. Independent source coverage must be verified.")
+        st.dataframe(pd.DataFrame(preview["source_window"]), hide_index=True)
+        st.dataframe(pd.DataFrame(preview["candidate_window"]), hide_index=True)
+        st.subheader("All active release months")
+        st.dataframe(pd.DataFrame(preview["release_months"]), hide_index=True)
+        return
     if d.empty and view not in ("Data readiness", "Acquisition vs reporting"):
         st.info("No exam rows in the selected date range.")
         return
@@ -502,7 +528,7 @@ def pilot_admin(d, all_rows, start, end):
         else:
             st.info("Source coverage unavailable: no source coverage evidence was supplied.")
         st.subheader("Import-wide schema and evidence")
-        st.caption("Missing columns, blank values, invalid/conflicting evidence and excluded rows refer to the full import, not the selected date range.")
+        st.caption("Missing columns, blank values, invalid/conflicting evidence and excluded rows refer to the last promoted import, not the cumulative release or selected date range." if cfg.get("historical_staging") else "Missing columns, blank values, invalid/conflicting evidence and excluded rows refer to the full import, not the selected date range.")
         st.dataframe(pilot_export.field_diagnostics(all_rows), hide_index=True)
         issues = pilot_export.import_issues(all_rows)
         if not issues.empty:

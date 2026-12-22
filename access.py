@@ -31,6 +31,7 @@ import streamlit as st
 import localdb as ldb
 import report_store
 import pilot_export
+import historical_stage
 
 HERE = Path(__file__).resolve().parent
 DEFAULTS = {"auth_mode": "dev", "default_days": 180, "range_presets": [30, 90, 180, 365], "min_readers": 5,
@@ -51,6 +52,12 @@ def load_config(path: str | Path | None = None) -> dict:
     cfg.pop("_pilot_rows", None)
     if cfg.get("pilot_export") is not None and environment != "demo":
         raise ValueError("Pilot export is local-only; production release contract unchanged.")
+    if cfg.get("historical_staging"):
+        if (environment != "demo" or cfg.get("demo") is not True or cfg.get("auth_mode") != "dev"
+                or not isinstance(cfg.get("pilot_export"), dict)
+                or cfg["pilot_export"].get("reporting_basis") != "historical_completed"
+                or cfg["pilot_export"].get("allow_synthetic_csv_upload")):
+            raise ValueError("Historical staging is synthetic-only and read-only in the local app.")
     if environment == "production":
         if cfg["auth_mode"] != "oidc" or cfg["demo"]:
             raise ValueError("Production requires approved OIDC configuration.")
@@ -166,7 +173,7 @@ def read_pilot(path, key, policy):
 
 
 def synthetic_upload_allowed(user, cfg):
-    return (user.is_admin and cfg.get("environment") == "demo" and cfg.get("demo") is True
+    return (user.is_admin and not cfg.get("historical_staging") and cfg.get("environment") == "demo" and cfg.get("demo") is True
             and cfg.get("auth_mode") == "dev" and isinstance(cfg.get("pilot_export"), dict)
             and cfg["pilot_export"].get("allow_synthetic_csv_upload") is True)
 
@@ -216,6 +223,11 @@ def _configured_rows(cfg):
     # Only the server-side local session loader sets this key; never trust config JSON.
     if cfg.get("pilot_export") is not None and isinstance(cfg.get("_pilot_rows"), pd.DataFrame):
         return cfg["_pilot_rows"].copy()
+    if cfg.get("historical_staging"):
+        if cfg.get("environment") != "demo" or cfg.get("demo") is not True:
+            raise PermissionError("Synthetic staging only.")
+        with historical_stage.closing(historical_stage.connect_sqlite(cfg["database"], readonly=True)) as db:
+            return historical_stage.active_rows(db)
     return _all_rows(*_db(cfg))
 
 
