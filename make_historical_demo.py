@@ -14,8 +14,9 @@ PAC = ZoneInfo("America/Los_Angeles")
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / "shipmg_historical_synthetic.db"
-    if path.exists():
-        raise SystemExit("Synthetic database already exists; use a fresh output directory.")
+    csv_path = OUT / "shipmg_historical_synthetic.csv"
+    if path.exists() or csv_path.exists():
+        raise SystemExit("Synthetic export already exists; use a fresh output directory.")
     rows = []
     for i in range(150):
         reader = f"synth_reader_{i % 5 + 1}"
@@ -48,20 +49,24 @@ def main():
             SigningRadiologist=reader, AssignmentMatchStatus="SYNTH_COMPARABLE" if i % 8 else "SYNTH_UNKNOWN",
             JobTimeSecs=180 if i % 5 else None, SourceCoverage="SYNTH_SOURCE", WorkRVURelease="SYNTH_RELEASE",
             ExportBasis="Historical completed — corroborated original, not Royal version verification"))
+    frame = pd.DataFrame(rows)
     with sqlite3.connect(path) as conn:
-        pd.DataFrame(rows).to_sql(p.TABLE, conn, index=False)
+        frame.to_sql(p.TABLE, conn, index=False)
+    frame.to_csv(csv_path, index=False, encoding="utf-8-sig")
     config = {
         "environment":"demo", "demo":True, "auth_mode":"dev", "database":path.name,
         "audit_log":"historical_audit.csv",
         "users":{"synthetic_admin":{"role":"admin","reader":None},
                  "synthetic_member":{"role":"member","reader":"synth_reader_1"}},
-        "pilot_export":{"reporting_basis":"historical_completed",
+        "pilot_export":{"reporting_basis":"historical_completed", "allow_synthetic_csv_upload":True,
                         "confirmed_single_issuer_historical_completed":True,
                         "confirmed_shipmg_scope":True, "confirmed_radiologist_is_signer":True,
                         "confirmed_report_date_is_original":True, "confirmed_precomputed_turnaround":False,
                         "comparable_assignment_statuses":["SYNTH_COMPARABLE"]}}
     (OUT / "historical_config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
-    print("Generated 150 synthetic historical completed exams and local config.")
+    config["database"] = csv_path.name
+    (OUT / "historical_csv_config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+    print("Generated 150 synthetic historical completed exams in SQLite and CSV, with local configs.")
 
 
 if __name__ == "__main__":

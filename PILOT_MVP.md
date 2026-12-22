@@ -31,9 +31,24 @@ uv run streamlit run app.py
 
 This fixture includes original dates, later addenda, date-only signing evidence, acquisition dates, checkout proxies and partially populated values. Admin views add acquisition vs reporting, turnaround, addendum audit and consolidated capability/readiness reports. The previous synthetic generator and legacy app remain available. No generated databases or reader rosters are committed.
 
+## CSV quick start and source replacement
+
+The synthetic generator creates both SQLite and CSV with the same rows. Use the CSV configuration instead of the SQLite configuration:
+
+```powershell
+$env:RAD_DATA_CONFIG = (Resolve-Path "demo/generated/historical_csv_config.json").Path
+uv run streamlit run app.py
+```
+
+For an approved isolated local file run, set the existing `database` configuration field to the CSV path (absolute or relative to the config file). No intermediate SQLite conversion is needed. Place private inputs in ignored `pilot-data/`, not Git. The same reporting-basis confirmations apply to both formats. CSV headers must match known export fields/aliases, but unknown extra columns are ignored; duplicate/blank headers, malformed row widths, invalid UTF-8 and duplicate/blank accession identities reject the dataset. UTF-8 CSV values are initially text; leading zeros in CPT and accession are retained before pseudonymization. Missing optional fields remain unknown.
+
+The app caches the last validated, pseudonymized source per browser session and account/configuration, checks file metadata on reruns, and reloads after a change. A failed refresh is visibly acknowledged and uses the last validated source if one exists in the session; otherwise analytics do not start. Use immutable completed exports delivered via atomic replacement. This local workflow is not an append/merge, persistent release store, manifest validation or completeness certification; a structurally valid but incomplete file cannot be identified without independent source coverage. Retain prior exports outside the application for rollback.
+
+The generated synthetic configs enable an optional admin-only **Synthetic CSV import** sidebar: upload a fabricated UTF-8 CSV up to 25 MiB, validate it, review eligible/withheld counts and capability coverage, then explicitly activate it or restore the configured source. Rejected uploads do not change the active data. Activation is session-only, cleared on account/config change, and never changes the original file or other sessions. The private template disables uploads by default; development identity selection is not a production authorization boundary. Never upload actual data into the demo. The production snapshot importer and its stricter contract remain unchanged.
+
 ## Adapter contract (pilot_export.py)
 
-The local capability-aware adapter reads the approved SQLite table in read-only mode. The default table is `shipmg_pilot_export(table)`; a single alternative table is recognized automatically, or `pilot_export.table` can identify a specific table. The import projects known fields only, recognizes the old snake-case and updated Extended assignment headers and the historical Legacy policy fields, and never retrieves referral identifiers, QGenda staff, raw assignment evidence or original signer names into analytics output. Raw accession is HMAC-pseudonymized by the access layer. Schema is inspected once per load; absent fields are filled with unknown values, not zeros.
+The local capability-aware adapter reads UTF-8 CSV (with or without BOM) or an approved SQLite table in read-only mode. The default table is `shipmg_pilot_export(table)`; a single alternative table is recognized automatically, or `pilot_export.table` can identify a specific table. The import projects known fields only, recognizes the old snake-case and updated Extended assignment headers and the historical Legacy policy fields, and never retrieves referral identifiers, QGenda staff, raw assignment evidence or original signer names into analytics output. Raw accession is HMAC-pseudonymized by the access layer. Schema is inspected once per load; absent fields are filled with unknown values, not zeros.
 
 ### Explicit reporting basis
 
@@ -69,4 +84,4 @@ Review status categories (aggregate counts only), sign attribution and issuer sc
 Focused adapter and UI tests are in tests/test_pilot_export.py, tests/test_historical_pilot.py and tests/test_pilot_ui.py. They use synthetic fixture values only. The full suite includes existing release and legacy reporting tests.
 
 ### Verification performed
-In the available Python 3.12 environment with existing project dependencies installed (not the locked Python 3.13 target), `python -m pytest -q` reported **70 passed, 1 skipped, 41 subtests passed**. The suite includes synthetic historical export and Streamlit UI tests. SQL Server integration service was unavailable; no production connection was attempted. `python -m compileall -q .` and `git diff --check` also completed. Windows/locked Python 3.13 and actual-data validation remain outstanding.
+In the available Python 3.12 environment with existing project dependencies installed (not the locked Python 3.13 target), `python -m pytest -q` reported **86 passed, 1 skipped, 41 subtests passed**. The suite includes synthetic CSV/SQLite parity, malformed CSV rejection, cached refresh recovery, upload preview and account isolation, and historical Streamlit UI tests. SQL Server integration service was unavailable; no production connection was attempted. `python -m compileall -q .` and `git diff --check` also completed. Windows/locked Python 3.13 and actual-data validation remain outstanding.

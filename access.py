@@ -48,6 +48,7 @@ def load_config(path: str | Path | None = None) -> dict:
     if environment not in ("demo", "production"):
         raise ValueError("Unknown Rad-Data environment.")
     cfg["environment"] = environment
+    cfg.pop("_pilot_rows", None)
     if cfg.get("pilot_export") is not None and environment != "demo":
         raise ValueError("Pilot export is local-only; production release contract unchanged.")
     if environment == "production":
@@ -149,13 +150,40 @@ def _hash_ids(s: pd.Series, key: str) -> pd.Series:
     return t.map(m)
 
 
+def _pilot_key(key):
+    if not os.environ.get("RAD_DATA_HASH_KEY") or key == "change-me":
+        raise pilot_export.PilotValidationError("Set a non-default RAD_DATA_HASH_KEY for pilot use.")
+
+
+def _protect_pilot(df, key):
+    df["AccessionNumber"] = _hash_ids(df["AccessionNumber"], key)
+    return df
+
+
+def read_pilot(path, key, policy):
+    _pilot_key(key)
+    return _protect_pilot(pilot_export.load(path, policy), key)
+
+
+def synthetic_upload_allowed(user, cfg):
+    return (user.is_admin and cfg.get("environment") == "demo" and cfg.get("demo") is True
+            and cfg.get("auth_mode") == "dev" and isinstance(cfg.get("pilot_export"), dict)
+            and cfg["pilot_export"].get("allow_synthetic_csv_upload") is True)
+
+
+def read_synthetic_upload(user, cfg, data):
+    if not synthetic_upload_allowed(user, cfg):
+        raise PermissionError("Synthetic upload not enabled.")
+    _pilot_key(cfg["hash_key"])
+    if len(data) > 25 * 1024 * 1024:
+        raise pilot_export.PilotValidationError("Synthetic CSV exceeds the 25 MiB limit.")
+    return _protect_pilot(pilot_export.load_csv_bytes(data, cfg["pilot_export"]), cfg["hash_key"])
+
+
 def _all_rows(path: str, fallback: bool, key: str, pilot=None) -> pd.DataFrame:
     if pilot is not None:
-        if not os.environ.get("RAD_DATA_HASH_KEY") or key == "change-me":
-            st.error("Set a non-default RAD_DATA_HASH_KEY for pilot use.")
-            st.stop()
         try:
-            df = pilot_export.load(path, pilot)
+            return read_pilot(path, key, pilot)
         except pilot_export.PilotValidationError as exc:
             st.error(str(exc))  # Controlled messages never contain source data.
             st.stop()
@@ -173,12 +201,22 @@ def alias_map(df: pd.DataFrame) -> dict:
     return ldb.anonymize_map(pd.concat([df["Radiologist"], df["AssignedTo"]]))
 
 
-def _group_rows(path: str, fallback: bool, key: str, pilot=None) -> pd.DataFrame:
-    df = _all_rows(path, fallback, key, pilot)
+def _anonymized_rows(df: pd.DataFrame) -> pd.DataFrame:
     m = alias_map(df)
     result = df.assign(Radiologist=df["Radiologist"].map(m), AssignedTo=df["AssignedTo"].map(m)).drop(columns=list(pilot_export.ADMIN_ONLY), errors="ignore")
     result.attrs.pop("import_diagnostics", None)
     return result
+
+
+def _group_rows(path: str, fallback: bool, key: str, pilot=None) -> pd.DataFrame:
+    return _anonymized_rows(_all_rows(path, fallback, key, pilot))
+
+
+def _configured_rows(cfg):
+    # Only the server-side local session loader sets this key; never trust config JSON.
+    if cfg.get("pilot_export") is not None and isinstance(cfg.get("_pilot_rows"), pd.DataFrame):
+        return cfg["_pilot_rows"].copy()
+    return _all_rows(*_db(cfg))
 
 
 def _db(cfg: dict) -> tuple:
@@ -199,7 +237,7 @@ def own_rows(user: User, cfg: dict) -> pd.DataFrame:
             return ldb.normalize(pd.DataFrame()).drop(columns="AssignedTo")
         with reporting_db() as db:
             return report_store.exam_rows(db, reader=user.reader, release_id=cfg.get("release_id")).drop(columns="AssignedTo")
-    df = _all_rows(*_db(cfg))
+    df = _configured_rows(cfg)
     if user.role not in ("member", "admin") or not user.reader:
         result = df.iloc[0:0]
     else:
@@ -217,14 +255,14 @@ def all_rows(user: User, cfg: dict) -> pd.DataFrame:
     if cfg.get("environment") == "production":
         with reporting_db() as db:
             return report_store.exam_rows(db, administrator=True, release_id=cfg.get("release_id"))
-    return _all_rows(*_db(cfg))
+    return _configured_rows(cfg)
 
 
 def group_rows(cfg: dict) -> pd.DataFrame:
     """Every exam with readers replaced by R01, R02..., for the anonymised group views."""
     if cfg.get("environment") == "production":
         raise PermissionError("Production group reporting provides aggregate results only.")
-    return _group_rows(*_db(cfg))
+    return _anonymized_rows(_configured_rows(cfg))
 
 
 def group_summary(user: User, cfg: dict) -> pd.DataFrame:

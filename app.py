@@ -22,6 +22,7 @@ import localdb as ldb
 import re
 import report_store
 import pilot_export
+import pilot_session
 import tiles
 
 st.set_page_config(page_title="rad-data", layout="wide")
@@ -35,12 +36,64 @@ PILOT = cfg.get("pilot_export") is not None
 if cfg.get("demo"):
     st.warning("DEMO: every exam, reader and accession number here is fabricated. Never upload real data to this app.", icon=":material/science:")
 user = access.resolve_user(cfg)
+# Never carry a prior pilot session into a different account or non-pilot mode.
+if PILOT:
+    context = pilot_session.context_key(cfg, user)
+    if st.session_state.get("_pilot_context") != context:
+        st.session_state.pop("_pilot_state", None)
+        st.session_state["_pilot_context"] = context
+else:
+    st.session_state.pop("_pilot_state", None)
+    st.session_state.pop("_pilot_context", None)
 if user.role == "none":
     st.title("rad-data")
     st.error("Your sign-in is not linked to a radiologist ID or an admin role, so no data is shown. Please contact an admin.")
     st.stop()
 st.sidebar.caption(f"Signed in ({user.role})" if PRODUCTION else f"Signed in as **{user.login}** ({user.role})")
 access.audit_once(cfg, user, "sign-in")
+if PILOT:
+    state = st.session_state.setdefault("_pilot_state", {})
+    if access.synthetic_upload_allowed(user, cfg):
+        with st.sidebar.expander("Synthetic CSV import"):
+            st.caption("Fabricated data only. Preview before activating; changes affect only this admin browser session.")
+            upload = st.file_uploader("Synthetic CSV", type=["csv"], key="pilot_csv_upload")
+            token = upload.file_id if upload is not None else None
+            if state.get("preview_token") != token:
+                state.pop("preview", None)
+                state["preview_token"] = token
+            if upload is not None and st.button("Validate CSV"):
+                try:
+                    state["preview"] = access.read_synthetic_upload(user, cfg, upload.getvalue())
+                except pilot_session.ERRORS as exc:
+                    state.pop("preview", None)
+                    st.error(str(exc) if isinstance(exc, pilot_export.PilotValidationError)
+                             else "CSV validation failed.")
+            if "preview" in state:
+                preview = state["preview"]
+                info = preview.attrs["import_diagnostics"]
+                st.caption(f"{info['input_rows']:,} input rows · {len(preview):,} eligible · {info['excluded_rows']:,} withheld")
+                st.dataframe(pilot_export.capabilities(preview), hide_index=True)
+                if st.button("Use validated CSV"):
+                    state["uploaded_rows"] = state.pop("preview")
+                    access.audit(cfg, user, "pilot-synthetic-upload", "validated CSV activated in session")
+            if "uploaded_rows" in state and st.button("Restore configured source"):
+                state.pop("uploaded_rows")
+                access.audit(cfg, user, "pilot-synthetic-upload", "configured source restored")
+    else:
+        state.pop("uploaded_rows", None)
+        state.pop("preview", None)
+    if "uploaded_rows" in state:
+        cfg["_pilot_rows"] = state["uploaded_rows"]
+        st.sidebar.info("Active source: validated synthetic CSV (session only).")
+    else:
+        rows, warning = pilot_session.refresh(state, cfg)
+        if warning:
+            st.sidebar.warning(warning + (" Showing the last validated source in this session." if rows is not None else ""))
+        if rows is None:
+            st.error("No validated pilot dataset is available.")
+            st.stop()
+        cfg["_pilot_rows"] = rows
+        st.sidebar.caption("Active source: configured local file.")
 if PRODUCTION:
     with access.reporting_db() as db:
         release = report_store.metadata(db)

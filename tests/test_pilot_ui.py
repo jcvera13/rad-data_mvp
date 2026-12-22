@@ -70,14 +70,18 @@ def test_member_ui(config):
 
 
 @pytest.mark.parametrize("partial", [False, True])
-def test_historical_ui_all_views(tmp_path, monkeypatch, partial):
+@pytest.mark.parametrize("fmt", ["db", "csv"])
+def test_historical_ui_all_views(tmp_path, monkeypatch, partial, fmt):
     from test_historical_pilot import historical, POLICY as HIST_POLICY
     raw = historical()
     if partial:
         raw = raw.loc[:, ["AccessionNumber", "Radiologist", "ReportDate", "WorkUnits"]]
-    db = tmp_path / "historical.db"
-    with sqlite3.connect(db) as conn:
-        raw.to_sql(pilot.TABLE, conn, index=False)
+    db = tmp_path / f"historical.{fmt}"
+    if fmt == "csv":
+        raw.to_csv(db, index=False)
+    else:
+        with sqlite3.connect(db) as conn:
+            raw.to_sql(pilot.TABLE, conn, index=False)
     cfg = {"environment": "demo", "auth_mode": "dev", "database": db.name, "audit_log": "audit.csv",
            "pilot_export": HIST_POLICY, "min_readers": 1, "min_cell": 1,
            "users": {"member": {"role": "member", "reader": "synth_a"},
@@ -105,3 +109,44 @@ def test_historical_ui_all_views(tmp_path, monkeypatch, partial):
         assert not app.exception, view
     app.radio(key="pilot_admin_view").set_value("Productivity").run()
     assert any(m.label == "Exam rows" and m.value == "2" for m in app.metric)
+
+
+def test_synthetic_upload_preview_and_session_isolation(tmp_path, monkeypatch):
+    from test_historical_pilot import historical, POLICY as HIST_POLICY
+    raw = historical()
+    source = tmp_path / "source.csv"
+    raw.to_csv(source, index=False)
+    cfg = {"environment": "demo", "demo": True, "auth_mode": "dev", "database": source.name,
+           "pilot_export": dict(HIST_POLICY, allow_synthetic_csv_upload=True), "min_readers": 1, "min_cell": 1,
+           "users": {"admin": {"role": "admin", "reader": None},
+                     "member": {"role": "member", "reader": "synth_a"}}}
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(cfg))
+    monkeypatch.setenv("RAD_DATA_CONFIG", str(path))
+    monkeypatch.setenv("RAD_DATA_ENV", "demo")
+    monkeypatch.setenv("RAD_DATA_HASH_KEY", secrets.token_hex(32))
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=15)
+    app.query_params["as"] = "admin"
+    app.run()
+    assert not app.exception
+    def click(label):
+        next(b for b in app.button if b.label == label).click().run()
+        assert not app.exception
+    app.file_uploader[0].set_value(("fixture.csv", raw.iloc[:1].to_csv(index=False).encode(), "text/csv")).run()
+    click("Validate CSV")
+    assert "uploaded_rows" not in app.session_state["_pilot_state"]
+    click("Use validated CSV")
+    assert len(app.session_state["_pilot_state"]["uploaded_rows"]) == 1
+    app.file_uploader[0].set_value(("bad.csv", b"bad", "text/csv")).run()
+    click("Validate CSV")
+    assert len(app.session_state["_pilot_state"]["uploaded_rows"]) == 1
+    click("Restore configured source")
+    assert "uploaded_rows" not in app.session_state["_pilot_state"]
+    app.file_uploader[0].set_value(("fixture.csv", raw.iloc[:1].to_csv(index=False).encode(), "text/csv")).run()
+    click("Validate CSV")
+    click("Use validated CSV")
+    app.selectbox(key="dev_user").set_value("member").run()
+    assert not app.exception
+    assert not app.file_uploader
+    assert "uploaded_rows" not in app.session_state["_pilot_state"]
+    assert len(app.session_state["_pilot_state"]["rows"]) == 2

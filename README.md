@@ -20,7 +20,7 @@ Pick who you are in the sidebar ("Sign in as"): `demo_rad01` is a member, `demo_
 
 ## Local reconciled export analytics
 
-See [PILOT_MVP.md](PILOT_MVP.md) for the historical-completed and backward-compatible local pilot adapters, optional capability rules, and synthetic-only quick starts.
+See [PILOT_MVP.md](PILOT_MVP.md) for the historical-completed and backward-compatible local pilot adapters (CSV or SQLite), optional capability rules, session-local validation and synthetic-only quick starts.
 
 ## Report-fed pilot
 

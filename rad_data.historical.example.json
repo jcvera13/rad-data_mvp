@@ -8,6 +8,7 @@
   "users": {},
   "pilot_export": {
     "reporting_basis": "historical_completed",
+    "allow_synthetic_csv_upload": false,
     "confirmed_single_issuer_historical_completed": false,
     "confirmed_shipmg_scope": false,
     "confirmed_radiologist_is_signer": false,

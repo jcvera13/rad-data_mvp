@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from contextlib import closing
+import csv
+import io
 from pathlib import Path
 import sqlite3
 import pandas as pd
@@ -343,7 +345,44 @@ def normalize(raw: pd.DataFrame, policy: dict) -> pd.DataFrame:
     return d
 
 
+def _allowed_fields():
+    return set(ALL_FIELDS) | {a for aa in ALIASES.values() for a in aa}
+
+
+def read_csv(stream, policy: dict) -> pd.DataFrame:
+    """Strict UTF-8 CSV; retain text identifiers and only known fields, then normalize."""
+    try:
+        reader = csv.reader(stream, strict=True)
+        header = next(reader, [])
+        if not header or any(not h.strip() for h in header) or len(set(header)) != len(header):
+            raise PilotValidationError("CSV header is blank or contains duplicate columns.")
+        if set(CORE) - set(header):
+            raise PilotValidationError("Pilot schema is missing core identity columns.")
+        selected = [(i, h) for i, h in enumerate(header) if h in _allowed_fields()]
+        records = []
+        for row in reader:
+            if len(row) != len(header):
+                raise PilotValidationError("CSV contains a row with an unexpected field count.")
+            records.append([row[i] for i, _ in selected])
+    except (UnicodeError, csv.Error):
+        raise PilotValidationError("CSV must be well-formed UTF-8 text.") from None
+    return normalize(pd.DataFrame(records, columns=[h for _, h in selected]), policy)
+
+
+def load_csv_bytes(data: bytes, policy: dict) -> pd.DataFrame:
+    with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig", newline="") as stream:
+        return read_csv(stream, policy)
+
+
 def load(path: str, policy: dict) -> pd.DataFrame:
+    """Read CSV or SQLite through the same reviewed projection and release policy."""
+    if Path(path).suffix.lower() == ".csv":
+        with Path(path).open(encoding="utf-8-sig", newline="") as stream:
+            return read_csv(stream, policy)
+    return _load_sqlite(path, policy)
+
+
+def _load_sqlite(path: str, policy: dict) -> pd.DataFrame:
     """Read the known allowlist only, with one schema inspection and no raw identity extras."""
     uri = Path(path).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as con:
@@ -355,7 +394,7 @@ def load(path: str, policy: dict) -> pd.DataFrame:
         names = {r[1] for r in con.execute(f'PRAGMA table_info({quoted})')}
         if set(CORE) - names:
             raise PilotValidationError("Pilot schema is missing core identity columns.")
-        allowed = set(ALL_FIELDS) | {a for aa in ALIASES.values() for a in aa}
+        allowed = _allowed_fields()
         cols = ", ".join('"' + c.replace('"','""') + '"' for c in sorted(names & allowed))
         return normalize(pd.read_sql_query(f'SELECT {cols} FROM {quoted}', con), policy)
 
