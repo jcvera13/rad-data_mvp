@@ -32,6 +32,7 @@ import localdb as ldb
 import report_store
 import pilot_export
 import historical_stage
+import site_coverage
 
 HERE = Path(__file__).resolve().parent
 DEFAULTS = {"auth_mode": "dev", "default_days": 180, "range_presets": [30, 90, 180, 365], "min_readers": 5,
@@ -45,6 +46,15 @@ def load_config(path: str | Path | None = None) -> dict:
     for k in ("database", "reference", "audit_log"):
         if cfg.get(k) and not Path(cfg[k]).is_absolute():
             cfg[k] = str((p.parent / cfg[k]).resolve())
+    # Optional enrichment is deliberately not part of core configuration validation.
+    coverage = cfg.get("site_coverage_csv")
+    if isinstance(coverage, str) and coverage.strip():
+        try:
+            if not Path(coverage).is_absolute():
+                cfg["site_coverage_csv"] = str((p.parent / coverage).resolve())
+        except (ValueError, OSError, RuntimeError):
+            # Do not allow an optional path to block core config loading.
+            cfg["site_coverage_csv"] = False
     environment = os.environ.get("RAD_DATA_ENV", cfg.get("environment", "production"))
     if environment not in ("demo", "production"):
         raise ValueError("Unknown Rad-Data environment.")
@@ -268,6 +278,21 @@ def all_rows(user: User, cfg: dict) -> pd.DataFrame:
         with reporting_db() as db:
             return report_store.exam_rows(db, administrator=True, release_id=cfg.get("release_id"))
     return _configured_rows(cfg)
+
+
+def coverage_snapshot(user: User, cfg: dict):
+    """Group-only optional plan; existing admin authorization and local pilot boundary."""
+    if not user.is_admin or cfg.get("environment") != "demo" or not isinstance(cfg.get("pilot_export"), dict):
+        raise PermissionError("Local pilot admin access required")
+    path = cfg.get("site_coverage_csv")
+    if path is None or path == "":
+        return None, "No site coverage snapshot configured."
+    if not isinstance(path, str) or not path.strip():
+        return None, "Site coverage source configuration is invalid."
+    try:
+        return site_coverage.load(path), None
+    except site_coverage.CoverageError as exc:
+        return None, str(exc)
 
 
 def group_rows(cfg: dict) -> pd.DataFrame:

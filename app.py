@@ -24,6 +24,7 @@ import report_store
 import pilot_export
 import pilot_session
 import historical_stage
+import site_coverage
 import tiles
 
 st.set_page_config(page_title="rad-data", layout="wide")
@@ -476,6 +477,39 @@ def pilot_signing(d):
     st.dataframe(pilot_export.signing_hours(d).round(2), hide_index=True)
 
 
+def pilot_site_coverage(d, start, end):
+    st.subheader("KM / NC scheduled group coverage")
+    st.caption("Read-only group-level QGenda evidence. This is planned date/modality context, "
+               "not attendance, shift overlap, reassignment, or coverage completeness.")
+    snapshot, warning = access.coverage_snapshot(user, cfg)
+    if warning:
+        st.info(warning + " Exam productivity and export eligibility are unchanged.")
+        return
+    plan = site_coverage.selected_plan(snapshot, start, end)
+    st.caption(f"Mapping {site_coverage.VERSION} · Pacific calendar dates · "
+               f"{len(snapshot.rows):,} observed site-days in the loaded snapshot · "
+               f"{snapshot.duplicate_rows:,} exact duplicates collapsed.")
+    if len(snapshot.rows):
+        frame = snapshot.frame()
+        st.caption(f"Observed snapshot dates: {frame['CoverageDate'].min()} to {frame['CoverageDate'].max()}. "
+                   "Missing dates are unknown; the source-label hash is not a file-content hash.")
+    if plan.empty:
+        st.info("No site-day evidence in the selected report-date range. This does not establish no scheduled coverage.")
+    else:
+        st.dataframe(site_coverage.plan_summary(plan), hide_index=True)
+        st.dataframe(site_coverage.plan_days(plan), hide_index=True)
+    st.subheader("SHIPMG exam context")
+    st.caption("The validated exam cohort remains SHIPMG. Original report date is used for historical/legacy completed "
+               "records; latest-final mode requires explicit Final and a compatible Pacific finalization date. "
+               "KM scope is unknown; NC is CT/radiography only. Inferred plans always remain review-only. "
+               "WU values are recorded productivity, not assigned workload or coverage credit.")
+    summary = site_coverage.exam_summary(d, plan)
+    if summary.empty:
+        st.info("No comparable exam cohort is available in the selected range.")
+    else:
+        st.dataframe(summary.round(2).rename(columns={"Rows with WU": "Rows with recorded WU"}), hide_index=True)
+
+
 def pilot_admin(d, all_rows, start, end):
     st.subheader("SHIPMG reconciled export")
     info = all_rows.attrs.get("import_diagnostics", {})
@@ -483,12 +517,15 @@ def pilot_admin(d, all_rows, start, end):
         st.warning(f"{info['excluded_rows']:,} of {info['input_rows']:,} input rows withheld from analytics "
                    "because required completion evidence was contradictory or missing. See Data readiness.")
     views = ["Productivity", "Assignment vs read", "Signing hours", "Data readiness", "WU vs wRVU",
-             "Acquisition vs reporting", "Turnaround", "Addendum audit"]
+             "Acquisition vs reporting", "Turnaround", "Addendum audit", "Site coverage"]
     if cfg.get("historical_staging"):
         views.append("Release history")
     view = st.radio("View", views,
                     horizontal=True, key="pilot_admin_view")
     access.audit_once(cfg, user, "view", "admin:pilot:" + view)
+    if view == "Site coverage":
+        pilot_site_coverage(d, start, end)
+        return
     if view == "Release history":
         st.caption("Read-only staging releases; promotion and rollback require explicit operator CLI actions.")
         st.dataframe(pd.DataFrame(cfg["_stage_history"]), hide_index=True)

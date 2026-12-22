@@ -123,3 +123,10 @@ that `rad_data.db`. To roll back, point it at an earlier release's database. The
 also accepts the previous SQLite schema. The release format does not contain a PACS
 study-availability timestamp, so arrivals and turnaround still exclude rows that
 only have a report-time fallback.
+
+## Optional QGenda KM / NC group coverage (local pilot)
+
+See [Site coverage pilot](SITE_COVERAGE.md) for the versioned group-only CSV
+contract, local configuration, interpretation and validation. The Admin
+**Site coverage** view reads it independently of the exam import and staging
+release. It cannot change signing attribution, WU, or exam eligibility.

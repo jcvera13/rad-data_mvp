@@ -5,6 +5,7 @@
   "auth_mode": "dev",
   "database": "demo/generated/shipmg_historical_synthetic.db",
   "audit_log": "demo/generated/historical_audit.csv",
+  "site_coverage_csv": null,
   "users": {},
   "pilot_export": {
     "reporting_basis": "historical_completed",

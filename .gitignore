@@ -24,3 +24,6 @@ snapshot-contract.local.json
 *.sqlite
 *.sqlite3
 *.db
+
+# Optional group coverage snapshots remain local.
+site_coverage_plan.csv

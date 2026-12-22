@@ -6,6 +6,7 @@
   "database": "demo/generated/shipmg_pilot_synthetic.db",
   "audit_log": "demo/generated/pilot_audit.csv",
   "users": {},
+  "site_coverage_csv": null,
   "pilot_export": {
     "confirmed_single_issuer_latest_final": false,
     "confirmed_radiologist_is_signer": false,

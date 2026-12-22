@@ -150,3 +150,48 @@ def test_synthetic_upload_preview_and_session_isolation(tmp_path, monkeypatch):
     assert not app.file_uploader
     assert "uploaded_rows" not in app.session_state["_pilot_state"]
     assert len(app.session_state["_pilot_state"]["rows"]) == 2
+
+
+def test_optional_site_coverage_admin_view_and_failures(config, monkeypatch):
+    from test_site_coverage import schedule, write
+    config_path = Path(__import__("os").environ["RAD_DATA_CONFIG"])
+    config_json = json.loads(config_path.read_text())
+    config_json["site_coverage_csv"] = "site_coverage_plan.csv"
+    config_path.write_text(json.dumps(config_json))
+    source = config_path.parent / config_json["site_coverage_csv"]
+    write(source, schedule())
+    cfg = access.load_config()
+    admin = access.User("admin", "admin", None)
+    member = access.User("member", "member", "synth_a")
+    baseline = access.all_rows(admin, cfg)
+    snapshot, warning = access.coverage_snapshot(admin, cfg)
+    assert warning is None and len(snapshot.rows) == 6
+    for unauthorized in (member, access.User("unmapped", "none", None)):
+        with pytest.raises(PermissionError):
+            access.coverage_snapshot(unauthorized, cfg)
+    with pytest.raises(PermissionError):
+        access.coverage_snapshot(admin, dict(cfg, environment="production"))
+
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=15)
+    app.query_params["as"] = "admin"
+    app.run()
+    app._page_hash = next(key for key, item in app._registered_pages.items() if item["url_pathname"] == "admin")
+    app.run()
+    app.radio(key="pilot_admin_view").set_value("Site coverage").run()
+    assert not app.exception
+    assert any("KM / NC scheduled group coverage" in h.value for h in app.subheader)
+    assert any("Observed site-days" in df.value for df in app.dataframe)
+
+    source.write_text("malformed", encoding="utf-8")
+    snapshot, warning = access.coverage_snapshot(admin, cfg)
+    assert snapshot is None and warning
+    app.run()
+    assert not app.exception
+    assert any("productivity and export eligibility are unchanged" in item.value for item in app.info)
+    app.radio(key="pilot_admin_view").set_value("Productivity").run()
+    assert not app.exception
+    assert any(m.label == "Exam rows" and m.value == str(len(baseline)) for m in app.metric)
+    assert access.all_rows(admin, cfg).equals(baseline)
+    app.selectbox(key="dev_user").set_value("member").run()
+    assert not app.exception
+    assert not any(item["url_pathname"] == "admin" for item in app._registered_pages.values())
