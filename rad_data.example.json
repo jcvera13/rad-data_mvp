@@ -1,0 +1,17 @@
+{
+  "_note": "Local synthetic testing only. For deployment use rad_data.production.example.json.",
+  "environment": "demo",
+  "database": "C:/rad-data/exams.db",
+  "reference": "C:/rad-data/ReferenceData.csv",
+  "audit_log": "C:/rad-data/audit_log.csv",
+  "auth_mode": "dev",
+  "default_days": 180,
+  "range_presets": [30, 90, 180, 365],
+  "min_readers": 5,
+  "min_cell": 10,
+  "fallback": true,
+  "users": {
+    "login-or-email-lowercase": {"role": "member", "reader": "ID exactly as it appears in the Radiologist column"},
+    "admin-login-or-email": {"role": "admin", "reader": null}
+  }
+}

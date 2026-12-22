@@ -1,0 +1,16 @@
+{
+  "root": "radfetch-data",
+  "rad_cycle": "radfetch-data/inbox/rad_cycle.db",
+  "seed_cache": "radfetch-data/inbox/radfetch_group.db",
+  "workunit_lookup": "radfetch-data/inbox/reference/workunit_lookup.xlsx",
+  "exam_reference": "radfetch-data/inbox/reference/null_value_exams_for-update 1.csv",
+  "auth": "ntlm",
+  "throttle_seconds": 1.5,
+  "max_consecutive_errors": 5,
+  "pages": {
+    "completed": {"url": null, "date_param": null, "verify_column": "ReportDate"},
+    "assigned_read": {"url": null, "date_param": null, "verify_column": "ReportDate"},
+    "rotations": {"url": null, "date_param": null, "verify_column": "ReportDate"},
+    "read_validation": {"url": null, "date_param": null, "verify_column": "ReportDate"}
+  }
+}

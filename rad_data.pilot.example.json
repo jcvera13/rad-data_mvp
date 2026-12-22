@@ -1,0 +1,15 @@
+{
+  "_note": "Local synthetic testing only. Copy to a private config, never commit real reader IDs or datasets. Production ingestion remains disabled.",
+  "environment": "demo",
+  "demo": false,
+  "auth_mode": "dev",
+  "database": "demo/generated/shipmg_pilot_synthetic.db",
+  "audit_log": "demo/generated/pilot_audit.csv",
+  "users": {},
+  "pilot_export": {
+    "confirmed_single_issuer_latest_final": false,
+    "confirmed_radiologist_is_signer": false,
+    "final_states": [],
+    "comparable_assignment_statuses": []
+  }
+}

@@ -1,0 +1,25 @@
+__pycache__/
+*.pyc
+demo/audit_log.csv
+demo/*.db
+.streamlit/secrets.toml
+rad_data.local.json
+
+analyst/analyst_audit.csv
+demo/radfetch_demo.db
+.venv/
+.pytest_cache/
+demo/generated/
+rad_data.production.json
+snapshot-contract.local.json
+
+/masked_sample.csv
+/radfetch.local.json
+/radfetch-data/
+
+# Local pilot inputs and configurations; never commit clinical or roster data.
+/pilot-data/
+/rad_data.pilot.local.json
+*.sqlite
+*.sqlite3
+*.db

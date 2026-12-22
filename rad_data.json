@@ -1,0 +1,12 @@
+{
+  "environment": "demo",
+  "demo": true,
+  "auth_mode": "dev",
+  "database": "demo/generated/rad_data_demo.db",
+  "reference": "demo/generated/ReferenceData_demo.csv",
+  "audit_log": "demo/generated/audit_log.csv",
+  "users": {
+    "demo_rad01(member)": {"role": "member", "reader": "demo_rad01"},
+    "demo_admin": {"role": "admin", "reader": null}
+  }
+}

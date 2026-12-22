@@ -1,0 +1,25 @@
+{
+  "schema_version": "example-v1",
+  "timezone": "America/Los_Angeles",
+  "window_basis": "ReportDate",
+  "key_id": "example-key-v1",
+  "key_columns": ["AccessionNumber", "ExamCode"],
+  "columns": {
+    "CPT": "CPT",
+    "Modality": "Modality",
+    "Facility": "Facility",
+    "ExamCode": "ExamCode",
+    "ExamDescription": "ExamDescription",
+    "Radiologist": "Radiologist",
+    "AccessionNumber": "AccessionNumber",
+    "ScheduledDateTime": "ScheduledDateTime",
+    "ObservationDateTime": "ObservationDateTime",
+    "ReportDate": "ReportDate",
+    "ReportYearMonth": "ReportYearMonth",
+    "JobTimeSecs": "JobTimeSecs",
+    "JobTimeMins": "JobTimeMins",
+    "StudyDateTime": "StudyDateTime",
+    "WorkRVU": "WorkRVU",
+    "WorkUnits": "WorkUnits"
+  }
+}
